@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "organization": "Appify.ai",
+  "abstract": "Build a single-module mini app for the Appify.ai host.",
+  "triggers": [
+    "Appify.ai mini app",
+    "mini app SDK"
+  ]
+}
