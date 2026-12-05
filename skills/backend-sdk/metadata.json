@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "organization": "Appify.ai",
+  "abstract": "Use platform utilities from the Appify.ai generated backend SDK.",
+  "triggers": ["Appify.ai backend SDK", "mini app background job"]
+}
