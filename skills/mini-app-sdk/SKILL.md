@@ -1,6 +1,6 @@
 ---
 name: mini-app-sdk
-description: Contract and build recipe for mini apps that the host app loads as single-file JavaScript bundles. Use this skill whenever generating or editing a mini app in this workspace - it defines mount/unmount, the SDK surface, the required Vite lib build, plugin access through host shims, offline rules and the dev harness.
+description: Contract and build recipe for mini apps that the host app loads as single-file JavaScript bundles. Use this skill whenever generating or editing a mini app in this workspace - it defines mount/unmount, the SDK surface, the required Vite lib build, plugin access through the host import map, offline rules and the dev harness.
 ---
 # Mini App SDK
 
@@ -46,7 +46,6 @@ Rules:
 | --- | --- |
 | `sdk.app` | `{ id, name }` of this mini app |
 | `sdk.platform` | `"ios" \| "android" \| "web"` |
-| `sdk.plugins` | `available()`, `isAvailable(name)`, `get<T>(name)` - host plugin access |
 | `sdk.storage` | per-app key/value storage (`get`/`set`/`remove`/`keys`, async) |
 | `sdk.ui` | `showToast({ text, duration? })` |
 
@@ -70,10 +69,11 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   build: {
+    target: ["safari16.4", "chrome89"],
     lib: {
       entry: "src/main.ts",
       formats: ["es"],
-      fileName: "mini-app",
+      fileName: () => "mini-app.js",
     },
     // Everything must end up in the single bundle...
     assetsInlineLimit: 100 * 1024 * 1024,
@@ -88,7 +88,7 @@ export default defineConfig({
 
 `npm run build` must produce exactly `dist/mini-app.js` (no CSS, no assets, no
 extra chunks). The generator rejects bundles that import anything outside the
-host's shimmed package list.
+host's package list. Run `tsc --noEmit && vite build` as the build script.
 
 ## Dev harness
 
@@ -150,10 +150,11 @@ the host UI.
 Import them normally; the host resolves the import to its own plugin instance:
 
 ```ts
-import { Camera } from "@capacitor/camera";
+import { Capacitor } from "@capacitor/core";
+import { Camera, CameraResultType } from "@capacitor/camera";
 
-async function takePhoto(sdk: MiniAppSdk) {
-  if (!sdk.plugins.isAvailable("Camera")) {
+async function takePhoto() {
+  if (!Capacitor.isPluginAvailable("Camera")) {
     return undefined; // not available on this platform
   }
   try {
@@ -164,22 +165,12 @@ async function takePhoto(sdk: MiniAppSdk) {
 }
 ```
 
-- Every package listed in `shimmedPackages` in
-  `node_modules/@kaushikgs/mini-app-sdk/host-capabilities.json` is available - that is every runtime
-  Capacitor package the host ships (`@capacitor/*` and `@capgo/*`). Anything
-  else must be bundled as a normal dependency.
-- Add each imported `@capacitor/*` / `@capgo/*` package to `devDependencies`
-  (types + web implementations only; runtime comes from the host), using the
-  exact `version` listed for it in `node_modules/@kaushikgs/mini-app-sdk/host-capabilities.json`. The
-  pipeline re-pins these versions; APIs that exist only in newer plugin
-  releases are not available at runtime.
-- Named imports only, no subpath imports. Every named import is validated at
-  generation against the host's recorded export list (`packages[].exports` in
-  the manifest) - importing a name the host's installed version does not export
-  fails the build with an explicit error.
-- For dynamic/optional access use `sdk.plugins.get<T>("PluginName")`, where
-  the name is the plugin's `jsName` from the manifest (e.g. `"Camera"`,
-  `"Filesystem"`).
+- The `packages` object in `node_modules/@kaushikgs/mini-app-sdk/host-capabilities.json`
+  maps supported npm package roots to the exact versions installed by the host.
+  Install each package you import at that version for typechecking and browser development.
+- Import from package roots. The host WebView resolves static imports, re-exports and
+  literal dynamic imports such as `await import("@capacitor/camera")` through its import map.
+  Vite bundles other frontend npm dependencies into the mini app.
 - `@capacitor/app` is mediated by the host and works like in a full app:
   backButton listeners receive the system back event; the host closes the mini
   app only when no backButton listener exists, so at your navigation root call
@@ -245,10 +236,9 @@ block public APIs. On the web platform normal CORS rules apply.
 
 - Default export instead of named exports -> rejected.
 - `import "./styles.css"` -> rejected (use `?inline` + `injectStyles`).
-- Importing a package the host does not provide (check `shimmedPackages` in
+- Importing a package the host does not provide (check `packages` in
   `node_modules/@kaushikgs/mini-app-sdk/host-capabilities.json`) -> rejected.
-- Importing a name the host's installed plugin version does not export (check
-  `packages[].exports`) -> rejected.
+- TypeScript checks named imports against the installed package declarations.
 - Bare imports left external in the bundle (missing `external` config) -> rejected.
 - DOM access at module top level -> the host import fails; keep it in `mount()`.
 - Remote fonts/icons/images -> breaks the offline guarantee.
