@@ -20,4 +20,6 @@ try {
 }
 ```
 
-Overlapping jobs each get their own handle. Completion is idempotent and a failed completion can be retried. On Sprites the SDK renews an expiring hold while the process runs. In local development the same API is a no-op. Register for the duration of active work only. Persist job progress separately if the work must recover after a crash.
+Overlapping jobs each get their own handle. Completion is idempotent and a failed completion can be retried. On Sprites 2 the SDK holds a reference-counted in-Sprite `sprite-env keep-awake` lease and renews it while work runs; the lease is released only when the last active handle completes. In local development the same API is a no-op. Register for the duration of active work only. Persist job progress separately if the work must recover after a crash.
+
+To retire a schedule from backend logic, call the idempotent `completeSchedule(name)` export. One-time schedules declared with `once: true` are retired automatically at their single trigger; recurring schedules stay active unless you complete them explicitly.
