@@ -4,9 +4,9 @@ description: Contract and build recipe for mini apps that the host app loads as 
 ---
 # Mini App SDK
 
-A mini app ships its frontend as a **single ES module bundle**. The host app
-(Capacitor) stores the bundle on the device and mounts it inside its own WebView. The
-host owns the native shell; the mini app owns only its UI and data handling.
+A mini app is a **single ES module bundle** that works without internet. The host
+app (Capacitor) stores the bundle on the device and mounts it inside its own WebView.
+The host owns the native shell; the mini app owns only its UI and data handling.
 
 ## When to Use
 
@@ -170,7 +170,7 @@ async function takePhoto() {
   Install each package you import at that version for typechecking and browser development.
 - Import from package roots. The host WebView resolves static imports, re-exports and
   literal dynamic imports such as `await import("@capacitor/camera")` through its import map.
-  Vite bundles other frontend npm dependencies into the mini app.
+  Vite bundles all other npm dependencies into the mini app.
 - `@capacitor/app` is mediated by the host and works like in a full app:
   backButton listeners receive the system back event; the host closes the mini
   app only when no backButton listener exists, so at your navigation root call
@@ -196,37 +196,43 @@ remove it when the app is ready. `SplashScreen.show()/hide()` from
 
 ## Offline rules
 
-- The UI must render offline, always: no CDN scripts/styles/fonts/images, no
-  remote UI dependencies of any kind. Everything ships in the bundle.
-- Prefer direct public APIs and device storage. When shared state, private credentials or off-device work require a backend, call the URL configured by the generator. Keep all private credentials on the backend.
-- Degrade gracefully: cache what matters with `sdk.storage`, show friendly
-  empty states when fetches fail.
-
-## Generated full-stack apps
-
-The app-generator seeds a React/TypeScript frontend, with Ionic UI preferred.
-Its workspace instructions define the backend architecture manifest and optional
-Fastify starter. For full-stack apps use the seeded backend client and its
-build-time URL for HTTP and realtime connections. Docker Compose runs backend
-services on the development machine. The frontend renders in the existing host,
-including when the phone cannot reach that machine. Release sockets and
-subscriptions in `unmount()`.
+- The app must open and do its main job with no connection, always: no CDN
+  scripts/styles/fonts/images, no remote UI dependencies of any kind. Everything
+  ships in the bundle.
+- There is no server behind the app, and no app code runs while it is closed.
+  Never put credentials in the bundle.
+- Keep the user's data on the device. `sdk.storage` fits most apps. When there is
+  a lot of data or it must be searched, use `@capgo/capacitor-fast-sql`. All mini
+  apps share its databases, so put `sdk.app.id` in the database name.
+- Schedule reminders with `@capacitor/local-notifications`; the device delivers
+  them while the app is closed. All mini apps share the notification ids, so pick
+  random 32-bit ids, save them with `sdk.storage`, and cancel only your own.
+- Live information is an optional extra. Call only public HTTPS APIs that need no
+  key or account. Show the saved copy first and refresh it in the background; the
+  UI never waits for a request. When a request fails, keep the saved copy and say
+  when it was last updated, or show a friendly empty state.
 
 ## Data fetching example
 
 ```ts
-async function loadItems(sdk: MiniAppSdk): Promise<Item[]> {
-  try {
-    const response = await fetch("https://api.example.com/items");
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const items = (await response.json()) as Item[];
-    await sdk.storage.set("items", JSON.stringify(items));
-    return items;
-  } catch {
-    const cached = await sdk.storage.get("items");
-    return cached ? (JSON.parse(cached) as Item[]) : [];
-  }
+interface News { items: string[]; updatedAt: string }
+
+async function savedNews(sdk: MiniAppSdk): Promise<News | undefined> {
+  const saved = await sdk.storage.get("news");
+  return saved ? (JSON.parse(saved) as News) : undefined;
 }
+
+async function refreshNews(sdk: MiniAppSdk): Promise<News> {
+  const response = await fetch("https://api.example.com/news");
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const news = { items: (await response.json()) as string[], updatedAt: new Date().toISOString() };
+  await sdk.storage.set("news", JSON.stringify(news));
+  return news;
+}
+
+// On start: show what is saved, then replace it if a newer copy arrives.
+render(await savedNews(sdk));
+refreshNews(sdk).then(render, showOffline);
 ```
 
 On device, the host patches `fetch` through native HTTP, so CORS does not
