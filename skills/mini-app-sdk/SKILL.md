@@ -1,6 +1,6 @@
 ---
 name: mini-app-sdk
-description: Contract and build recipe for mini apps that the host app loads as single-file JavaScript bundles. Use this skill whenever generating or editing a mini app in this workspace - it defines mount/unmount, the SDK surface, the required Vite lib build, plugin access through the host import map, offline rules and the dev harness.
+description: Contract and build recipe for mini apps that the host app loads as single-file JavaScript bundles. Use this skill whenever generating or editing a mini app in this workspace - it defines mount/unmount, the SDK surface, the required Vite lib build, plugin access through the host import map, network and storage rules and the dev harness.
 ---
 # Mini App SDK
 
@@ -194,11 +194,22 @@ mini app, render a full-screen HTML overlay at the start of `mount()` and
 remove it when the app is ready. `SplashScreen.show()/hide()` from
 `@capacitor/splash-screen` control the host's launch screen, not the mini app's.
 
-## Offline rules
+## Network and storage rules
 
-- The app must open and do its main job with no connection, always: no CDN
-  scripts/styles/fonts/images, no remote UI dependencies of any kind. Everything
-  ships in the bundle.
+- The app must do its whole job with no connection, always. Everything ships in the
+  bundle: code, styles, fonts, icons, images and starter data.
+- JavaScript has no internet access, not even to public APIs. The host's content
+  security policy blocks `fetch`, `XMLHttpRequest`, WebSockets, and scripts, styles,
+  fonts, images, media and frames from any web address. It does not apply in the
+  browser dev harness, so a call that works there still fails in the host.
+- Never use `CapacitorHttp`. The generator rejects bundles that mention it.
+- Other Capacitor and Capgo plugins may use the network for the purpose they were
+  made for: `@capacitor/browser` opens a web page, `@capacitor/app-launcher` hands
+  directions to the maps app. Never use a plugin to call an API or to load data for
+  the app's screens.
+- Do not use `fetch` for files on the phone either; the generator rejects it. Show a
+  photo by putting its `webPath` in an `<img>`. To read its contents, ask
+  `Camera.getPhoto()` for `CameraResultType.Base64`, or use `Filesystem.readFile()`.
 - There is no server behind the app, and no app code runs while it is closed.
   Never put credentials in the bundle.
 - Keep the user's data on the device. `sdk.storage` fits most apps. When there is
@@ -207,36 +218,6 @@ remove it when the app is ready. `SplashScreen.show()/hide()` from
 - Schedule reminders with `@capacitor/local-notifications`; the device delivers
   them while the app is closed. All mini apps share the notification ids, so pick
   random 32-bit ids, save them with `sdk.storage`, and cancel only your own.
-- Live information is an optional extra. Call only public HTTPS APIs that need no
-  key or account. Show the saved copy first and refresh it in the background; the
-  UI never waits for a request. When a request fails, keep the saved copy and say
-  when it was last updated, or show a friendly empty state.
-
-## Data fetching example
-
-```ts
-interface News { items: string[]; updatedAt: string }
-
-async function savedNews(sdk: MiniAppSdk): Promise<News | undefined> {
-  const saved = await sdk.storage.get("news");
-  return saved ? (JSON.parse(saved) as News) : undefined;
-}
-
-async function refreshNews(sdk: MiniAppSdk): Promise<News> {
-  const response = await fetch("https://api.example.com/news");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const news = { items: (await response.json()) as string[], updatedAt: new Date().toISOString() };
-  await sdk.storage.set("news", JSON.stringify(news));
-  return news;
-}
-
-// On start: show what is saved, then replace it if a newer copy arrives.
-render(await savedNews(sdk));
-refreshNews(sdk).then(render, showOffline);
-```
-
-On device, the host patches `fetch` through native HTTP, so CORS does not
-block public APIs. On the web platform normal CORS rules apply.
 
 ## Pitfalls checklist
 
@@ -247,5 +228,6 @@ block public APIs. On the web platform normal CORS rules apply.
 - TypeScript checks named imports against the installed package declarations.
 - Bare imports left external in the bundle (missing `external` config) -> rejected.
 - DOM access at module top level -> the host import fails; keep it in `mount()`.
-- Remote fonts/icons/images -> breaks the offline guarantee.
+- Remote fonts/icons/images, or `fetch` to any address -> blocked by the host.
+- `CapacitorHttp` -> rejected.
 - Using `localStorage` directly -> shared with the host; use `sdk.storage`.
