@@ -46,11 +46,11 @@ Rules:
 | --- | --- |
 | `sdk.app` | `{ id, name }` of this mini app |
 | `sdk.platform` | `"ios" \| "android" \| "web"` |
-| `sdk.storage` | per-app key/value storage (`get`/`set`/`remove`/`keys`, async) |
 | `sdk.ui` | `showToast({ text, duration? })` |
 
 Never use `localStorage`/`IndexedDB` for app data - they are shared with the
-host and other mini apps. Use `sdk.storage`.
+host and other mini apps. Save data with a plugin, as described under
+[Network and storage rules](#network-and-storage-rules).
 
 ## Workspace layout
 
@@ -212,12 +212,14 @@ remove it when the app is ready. `SplashScreen.show()/hide()` from
   `Camera.getPhoto()` for `CameraResultType.Base64`, or use `Filesystem.readFile()`.
 - There is no server behind the app, and no app code runs while it is closed.
   Never put credentials in the bundle.
-- Keep the user's data on the device. `sdk.storage` fits most apps. When there is
-  a lot of data or it must be searched, use `@capgo/capacitor-fast-sql`. All mini
-  apps share its databases, so put `sdk.app.id` in the database name.
+- Keep the user's data on the device. `@capacitor/preferences` fits most apps; its
+  values are strings, so store objects as JSON. When there is a lot of data, write
+  files with `@capacitor/filesystem` in `Directory.Data`.
+- The host and all mini apps share one preferences store. Never call
+  `Preferences.clear()` or `Preferences.configure()`; remove your own keys instead.
 - Schedule reminders with `@capacitor/local-notifications`; the device delivers
   them while the app is closed. All mini apps share the notification ids, so pick
-  random 32-bit ids, save them with `sdk.storage`, and cancel only your own.
+  random 32-bit ids, save them with `@capacitor/preferences`, and cancel only your own.
 
 ## Pitfalls checklist
 
@@ -230,4 +232,4 @@ remove it when the app is ready. `SplashScreen.show()/hide()` from
 - DOM access at module top level -> the host import fails; keep it in `mount()`.
 - Remote fonts/icons/images, or `fetch` to any address -> blocked by the host.
 - `CapacitorHttp` -> rejected.
-- Using `localStorage` directly -> shared with the host; use `sdk.storage`.
+- Using `localStorage` directly -> shared with the host; use `@capacitor/preferences`.
